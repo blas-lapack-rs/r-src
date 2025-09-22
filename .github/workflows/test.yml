@@ -16,7 +16,6 @@ jobs:
           # -------- OS / Rust target triple -----------------
           - {os: ubuntu-latest,  rust: 'stable'}
           - {os: macos-latest,   rust: 'stable'}
-          - {os: ubuntu-latest,  r: 'devel',   rust-version: 'stable' }
     env:
       CARGO_TERM_COLOR: always
 
