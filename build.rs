@@ -153,4 +153,6 @@ fn main() {
         eprintln!("cargo:rustc-link-lib=dylib={}", lib);
     }
     println!("cargo:rerun-if-changed=build.rs");
+    // A different R (another R_HOME) means different BLAS/LAPACK flags.
+    println!("cargo:rerun-if-env-changed=R_HOME");
 }

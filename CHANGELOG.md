@@ -6,6 +6,7 @@
 - Map LLVM Flang's virtual `-lflang_rt.runtime` to `FortranRuntime` and `FortranDecimal`.
 - Add `$R_HOME/lib` to the link search path when building for `wasm32-unknown-emscripten` (webR), where
   `R CMD config` reports library paths inside webR's virtual file system.
+- Rerun the build script when `R_HOME` changes.
 
 ## [0.2.1] - 2025-02-02
 ### Fixed
