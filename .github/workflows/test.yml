@@ -16,7 +16,7 @@ jobs:
           # -------- OS / Rust target triple -----------------
           - {os: ubuntu-latest,  rust: 'stable'}
           - {os: macos-latest,   rust: 'stable'}
-          - {os: windows-latest, rust: 'stable'}
+          - {os: windows-latest, rust: 'stable', target: 'x86_64-pc-windows-gnu'}
     env:
       CARGO_TERM_COLOR: always
 
@@ -24,7 +24,7 @@ jobs:
       #------------------------------------------------------
       # 1. Check out your repository
       #------------------------------------------------------
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       #------------------------------------------------------
       # 2. Install the same R binaries CRAN uses for R-CMD-check
@@ -36,45 +36,36 @@ jobs:
 
       #------------------------------------------------------
       # 3. Install Rust
-      #    * On Windows we pick the GNU target so the linker
-      #      understands R's libRblas.dll.a / libRlapack.dll.a
+      #    * On Windows add the GNU target, which links with
+      #      Rtools' gcc as R packages do on CRAN
       #------------------------------------------------------
-      - uses: actions-rs/toolchain@v1
+      - uses: dtolnay/rust-toolchain@master
         with:
-          profile: minimal
           toolchain: ${{ matrix.config.rust }}
-          override: true
-          components: rustfmt
+          targets: ${{ matrix.config.target }}
 
       #------------------------------------------------------
-      # 4. Windows only: build for the GNU target and link with
-      #    Rtools' gcc, as R packages do on CRAN
-      #    * Rtools' gcc is on R's PATH; ask R where it is
-      #    * Rtools has no libgcc_eh/libgcc_s, which the Rust
-      #      GNU target asks for; empty stand-ins satisfy it
-      #    * R's bin/x64 holds Rblas.dll and Rlapack.dll, which
-      #      the tests load when they run
+      # 4. Windows only: build for the GNU target, link with
+      #    Rtools' gcc, and let the tests find R's DLLs
       #------------------------------------------------------
       - name: Configure Windows
         if: runner.os == 'Windows'
-        shell: pwsh
+        shell: bash
         run: |
-          rustup target add x86_64-pc-windows-gnu
-          $gcc_bin = Rscript -e "p <- Sys.which('x86_64-w64-mingw32.static.posix-gcc'); if (!nzchar(p)) stop('Rtools gcc not found'); cat(normalizePath(dirname(p)))"
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          $r_bin = Rscript -e "cat(normalizePath(R.home('bin')))"
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          Add-Content -Path $env:GITHUB_PATH -Value $gcc_bin
-          Add-Content -Path $env:GITHUB_PATH -Value $r_bin
-          $mock = Join-Path $env:RUNNER_TEMP 'libgcc_mock'
-          New-Item -ItemType Directory -Force -Path $mock | Out-Null
-          New-Item -ItemType File -Force -Path (Join-Path $mock 'libgcc_eh.a') | Out-Null
-          New-Item -ItemType File -Force -Path (Join-Path $mock 'libgcc_s.a') | Out-Null
-          Add-Content -Path $env:GITHUB_ENV -Value "LIBRARY_PATH=$($mock -replace '\\','/')"
-          Add-Content -Path $env:GITHUB_ENV -Value 'CARGO_BUILD_TARGET=x86_64-pc-windows-gnu'
-          Add-Content -Path $env:GITHUB_ENV -Value 'CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32.static.posix-gcc.exe'
-          Write-Output "Rtools gcc: $gcc_bin"
-          Write-Output "R bin: $r_bin"
+          # Rtools comes first on R's PATH, so R's gcc is Rtools' gcc
+          gcc=$(Rscript -e "cat(Sys.which('gcc'))")
+          test -n "$gcc" || { echo "Rtools gcc not found"; exit 1; }
+          echo "Rtools gcc: $gcc"
+          # R's bin/x64 holds Rblas.dll and Rlapack.dll, which the tests load
+          Rscript -e "cat(R.home('bin'), '\n', sep = '')" >> "$GITHUB_PATH"
+          # Rtools has no libgcc_eh/libgcc_s; the Rust GNU target asks for them
+          mock=$(cygpath -m "$RUNNER_TEMP/libgcc_mock")
+          mkdir -p "$mock" && touch "$mock/libgcc_eh.a" "$mock/libgcc_s.a"
+          {
+            echo "CARGO_BUILD_TARGET=${{ matrix.config.target }}"
+            echo "CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=$gcc"
+            echo "LIBRARY_PATH=$mock"
+          } >> "$GITHUB_ENV"
 
       #------------------------------------------------------
       # 5. Build once in release mode (catches link problems)
