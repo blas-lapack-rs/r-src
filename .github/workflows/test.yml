@@ -16,6 +16,7 @@ jobs:
           # -------- OS / Rust target triple -----------------
           - {os: ubuntu-latest,  rust: 'stable'}
           - {os: macos-latest,   rust: 'stable'}
+          - {os: windows-latest, rust: 'stable'}
     env:
       CARGO_TERM_COLOR: always
 
@@ -46,13 +47,43 @@ jobs:
           components: rustfmt
 
       #------------------------------------------------------
-      # 4. Build once in release mode (catches link problems)
+      # 4. Windows only: build for the GNU target and link with
+      #    Rtools' gcc, as R packages do on CRAN
+      #    * Rtools' gcc is on R's PATH; ask R where it is
+      #    * Rtools has no libgcc_eh/libgcc_s, which the Rust
+      #      GNU target asks for; empty stand-ins satisfy it
+      #    * R's bin/x64 holds Rblas.dll and Rlapack.dll, which
+      #      the tests load when they run
+      #------------------------------------------------------
+      - name: Configure Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          $gcc_bin = Rscript -e "p <- Sys.which('x86_64-w64-mingw32.static.posix-gcc'); if (!nzchar(p)) stop('Rtools gcc not found'); cat(normalizePath(dirname(p)))"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $r_bin = Rscript -e "cat(normalizePath(R.home('bin')))"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Add-Content -Path $env:GITHUB_PATH -Value $gcc_bin
+          Add-Content -Path $env:GITHUB_PATH -Value $r_bin
+          $mock = Join-Path $env:RUNNER_TEMP 'libgcc_mock'
+          New-Item -ItemType Directory -Force -Path $mock | Out-Null
+          New-Item -ItemType File -Force -Path (Join-Path $mock 'libgcc_eh.a') | Out-Null
+          New-Item -ItemType File -Force -Path (Join-Path $mock 'libgcc_s.a') | Out-Null
+          Add-Content -Path $env:GITHUB_ENV -Value "LIBRARY_PATH=$($mock -replace '\\','/')"
+          Add-Content -Path $env:GITHUB_ENV -Value 'CARGO_BUILD_TARGET=x86_64-pc-windows-gnu'
+          Add-Content -Path $env:GITHUB_ENV -Value 'CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32.static.posix-gcc.exe'
+          Write-Output "Rtools gcc: $gcc_bin"
+          Write-Output "R bin: $r_bin"
+
+      #------------------------------------------------------
+      # 5. Build once in release mode (catches link problems)
       #------------------------------------------------------
       - name: cargo build
         run: cargo build --release --verbose
 
       #------------------------------------------------------
-      # 5. Run the full test suite in release mode
+      # 6. Run the full test suite in release mode
       #------------------------------------------------------
       - name: cargo test
         run: cargo test --all --release --verbose
