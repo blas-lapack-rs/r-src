@@ -60,21 +60,19 @@ fn r_cmd_config(r_binary: &Path) -> io::Result<String> {
 }
 
 /// Build the configuration map by invoking R commands.
-fn build_r_cmd_configs() -> ConfigVariables {
-    let r_home = get_r_home();
-
+fn build_r_cmd_configs(r_home: &str) -> ConfigVariables {
     // Determine the R executable path.
     let r_binary: PathBuf = if cfg!(target_os = "windows") {
         // On Windows R is typically installed in a subdirectory.
         // Try the "x64" folder first (for 64-bit installations), then fall back.
-        let candidate = Path::new(&r_home).join("bin").join("x64").join("R.exe");
+        let candidate = Path::new(r_home).join("bin").join("x64").join("R.exe");
         if candidate.exists() {
             candidate
         } else {
-            Path::new(&r_home).join("bin").join("R.exe")
+            Path::new(r_home).join("bin").join("R.exe")
         }
     } else {
-        Path::new(&r_home).join("bin").join("R")
+        Path::new(r_home).join("bin").join("R")
     };
 
     let configs = r_cmd_config(&r_binary).unwrap_or_default();
@@ -121,7 +119,8 @@ fn get_libs_and_paths(strings: &[String]) -> (Vec<String>, Vec<String>) {
 }
 
 fn main() {
-    let r_configs = build_r_cmd_configs();
+    let r_home = get_r_home();
+    let r_configs = build_r_cmd_configs(&r_home);
     let config_strings = [
         r_configs.get_r_cmd_config("BLAS_LIBS"),
         r_configs.get_r_cmd_config("LAPACK_LIBS"),
@@ -134,6 +133,18 @@ fn main() {
         if Path::new(&path).exists() {
             println!("cargo:rustc-link-search={}", path);
             eprintln!("cargo:rustc-link-search={}", path);
+        }
+    }
+    // Cross-compiling for webR (wasm32-unknown-emscripten): `R CMD config`
+    // reports library paths as they are inside webR's virtual file system
+    // (e.g. -L/lib/R/lib), which do not exist on the build host and were
+    // dropped above. R's BLAS and LAPACK are in $R_HOME/lib of the
+    // cross-compiled R.
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("emscripten") {
+        let r_lib = Path::new(&r_home).join("lib");
+        if r_lib.exists() {
+            println!("cargo:rustc-link-search={}", r_lib.display());
+            eprintln!("cargo:rustc-link-search={}", r_lib.display());
         }
     }
     // Emit libraries for the linker.
