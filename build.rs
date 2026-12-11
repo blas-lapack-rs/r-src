@@ -104,14 +104,10 @@ fn get_libs_and_paths(strings: &[String]) -> (Vec<String>, Vec<String>) {
             if part.starts_with("-L") {
                 paths.push(part[2..].trim_matches('"').to_string());
             } else if part.starts_with("-l") {
-                let lib = &part[2..];
-                if lib == "flang_rt.runtime" {
-                    // LLVM Flang exposes a virtual token that needs real libs.
-                    libs.push("FortranRuntime".to_string());
-                    libs.push("FortranDecimal".to_string());
-                } else {
-                    libs.push(lib.to_string());
-                }
+                // Libraries are passed on under the names R reports. That
+                // includes LLVM Flang's runtime, which is `flang_rt.runtime`
+                // in recent LLVM and `FortranRuntime` in older ones.
+                libs.push(part[2..].to_string());
             }
         }
     }
